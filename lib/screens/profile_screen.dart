@@ -3,6 +3,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:isp_technician_app/config/app_config.dart';
 import 'package:isp_technician_app/screens/history_screen.dart';
 import 'package:isp_technician_app/services/technician_api_service.dart';
+import 'package:isp_technician_app/widgets/confirm_exit_dialog.dart';
 
 class TechnicianProfileScreen extends StatefulWidget {
   const TechnicianProfileScreen({super.key});
@@ -155,7 +156,18 @@ class _TechnicianProfileScreenState extends State<TechnicianProfileScreen> {
           SizedBox(
             height: 46,
             child: OutlinedButton.icon(
-              onPressed: () => TechnicianApiService().logout(),
+              onPressed: () async {
+                final confirmed = await showTechConfirmDialog(
+                  context,
+                  title: 'Konfirmasi Keluar',
+                  message: 'Apakah Anda yakin ingin keluar dari akun teknisi di perangkat ini?',
+                  confirmLabel: 'Keluar',
+                  isDanger: true,
+                );
+                if (confirmed) {
+                  await TechnicianApiService().logout();
+                }
+              },
               style: OutlinedButton.styleFrom(foregroundColor: TechColors.danger),
               icon: const Icon(Icons.logout_rounded),
               label: const Text('Keluar dari Akun'),

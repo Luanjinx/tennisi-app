@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:isp_technician_app/config/app_config.dart';
-import 'package:isp_technician_app/screens/login_screen.dart';
-import 'package:isp_technician_app/screens/main_nav_screen.dart';
-import 'package:isp_technician_app/services/technician_api_service.dart';
+import 'package:isp_technician_app/screens/splash_screen.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await TechnicianApiService().init();
   runApp(const NetSpeedTechnicianApp());
 }
 
@@ -19,12 +16,7 @@ class NetSpeedTechnicianApp extends StatelessWidget {
       title: 'NetSpeed Teknisi',
       debugShowCheckedModeBanner: false,
       theme: TechTheme.lightTheme,
-      home: ValueListenableBuilder<bool>(
-        valueListenable: TechnicianApiService().authState,
-        builder: (context, isAuth, _) {
-          return isAuth ? const TechnicianMainScreen() : const TechnicianLoginScreen();
-        },
-      ),
+      home: const TechnicianSplashScreen(),
     );
   }
 }

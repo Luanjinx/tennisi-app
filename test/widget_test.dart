@@ -1,16 +1,24 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:isp_technician_app/config/app_config.dart';
 import 'package:isp_technician_app/main.dart';
 import 'package:isp_technician_app/models/technician_models.dart';
+import 'package:isp_technician_app/screens/profile_screen.dart';
 import 'package:isp_technician_app/services/technician_api_service.dart';
 
 void main() {
-  testWidgets('Technician app renders login screen and validates empty fields', (WidgetTester tester) async {
+  testWidgets('Technician app shows splash then renders login screen and validates empty fields', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues({});
     await TechnicianApiService().init();
 
     await tester.pumpWidget(const NetSpeedTechnicianApp());
+    await tester.pump();
+
+    expect(find.byIcon(Icons.rocket_launch_rounded), findsOneWidget);
+    expect(find.text('NetSpeed Teknisi'), findsOneWidget);
+
+    await tester.pump(const Duration(milliseconds: 2200));
     await tester.pumpAndSettle();
 
     expect(find.text('NetSpeed Teknisi'), findsOneWidget);
@@ -83,5 +91,47 @@ void main() {
     await TechnicianApiService().setBaseUrl('https://billing.example.com/');
 
     expect(TechConfig.baseUrl, equals('https://billing.example.com'));
+  });
+
+  testWidgets('Technician root login screen shows exit confirmation dialog on system back', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await TechnicianApiService().init();
+
+    await tester.pumpWidget(const NetSpeedTechnicianApp());
+    await tester.pump(const Duration(milliseconds: 2200));
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Konfirmasi Keluar'), findsOneWidget);
+    expect(find.text('Apakah Anda yakin ingin keluar dari aplikasi NetSpeed Teknisi?'), findsOneWidget);
+
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Konfirmasi Keluar'), findsNothing);
+  });
+
+  testWidgets('Technician profile logout button shows confirmation dialog', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await TechnicianApiService().init();
+
+    await tester.pumpWidget(const MaterialApp(home: TechnicianProfileScreen()));
+    await tester.pump();
+
+    await tester.scrollUntilVisible(
+      find.text('Keluar dari Akun'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('Keluar dari Akun'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Konfirmasi Keluar'), findsOneWidget);
+    expect(find.text('Apakah Anda yakin ingin keluar dari akun teknisi di perangkat ini?'), findsOneWidget);
+
+    await tester.tap(find.text('Batal'));
+    await tester.pumpAndSettle();
+    expect(find.text('Konfirmasi Keluar'), findsNothing);
   });
 }
