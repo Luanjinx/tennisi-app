@@ -4,6 +4,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:isp_technician_app/config/app_config.dart';
 import 'package:isp_technician_app/models/technician_models.dart';
+import 'package:isp_technician_app/services/technician_notification_service.dart';
 
 class TechnicianApiService {
   static final TechnicianApiService _instance = TechnicianApiService._internal();
@@ -13,9 +14,11 @@ class TechnicianApiService {
   static const String _tokenKey = 'technician_auth_token';
   static const String _userKey = 'technician_user_data';
   static const String _baseUrlKey = 'technician_base_url';
+  static const String _oneSignalAppIdKey = 'technician_onesignal_app_id';
 
   String? _authToken;
   TechnicianUser? _currentUser;
+  String? _lastSyncedOneSignalId;
 
   final ValueNotifier<bool> authState = ValueNotifier<bool>(false);
 
@@ -29,6 +32,11 @@ class TechnicianApiService {
       TechConfig.baseUrl = savedBaseUrl;
     }
 
+    final cachedOneSignalAppId = prefs.getString(_oneSignalAppIdKey)?.trim() ?? '';
+    if (cachedOneSignalAppId.isNotEmpty) {
+      TechConfig.oneSignalAppId = cachedOneSignalAppId;
+    }
+
     _authToken = prefs.getString(_tokenKey);
     final rawUser = prefs.getString(_userKey);
     if (rawUser != null) {
@@ -37,7 +45,81 @@ class TechnicianApiService {
       } catch (_) {}
     }
 
+    TechnicianNotificationService().setSubscriptionObserver((subscriptionId) {
+      syncOneSignalDevice(subscriptionId).ignore();
+    });
+
     authState.value = isAuthenticated;
+
+    if (TechConfig.oneSignalAppId.isNotEmpty) {
+      await TechnicianNotificationService().init(appId: TechConfig.oneSignalAppId);
+      if (isAuthenticated) {
+        await syncOneSignalDevice();
+      }
+    }
+  }
+
+  Future<void> syncOneSignalDevice([String? subscriptionIdOverride]) async {
+    if (!isAuthenticated) return;
+
+    final user = _currentUser;
+    if (user != null) {
+      await TechnicianNotificationService().setStaffExternalId(
+        user.id,
+        role: user.role,
+      );
+    }
+
+    final subId = (subscriptionIdOverride ?? TechnicianNotificationService().currentSubscriptionId)?.trim() ?? '';
+    if (subId.isEmpty || subId == _lastSyncedOneSignalId) return;
+
+    try {
+      final response = await http
+          .post(
+            Uri.parse(TechConfig.oneSignalIdUrl),
+            headers: TechConfig.getHeaders(token: _authToken),
+            body: jsonEncode({'onesignal_id': subId}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        _lastSyncedOneSignalId = subId;
+      }
+    } catch (_) {}
+  }
+
+  Future<void> applyAppConfig(Map<String, dynamic>? appConfig) async {
+    if (appConfig == null) return;
+    final remoteId = appConfig['onesignal_app_id']?.toString().trim() ?? '';
+    if (remoteId.isEmpty) return;
+
+    TechConfig.oneSignalAppId = remoteId;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_oneSignalAppIdKey, remoteId);
+
+    TechnicianNotificationService().setSubscriptionObserver((subscriptionId) {
+      syncOneSignalDevice(subscriptionId).ignore();
+    });
+    await TechnicianNotificationService().init(appId: remoteId);
+    if (isAuthenticated) {
+      await syncOneSignalDevice();
+    }
+  }
+
+  Future<void> fetchAndSyncAppConfig() async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse(TechConfig.publicAppConfigUrl),
+            headers: TechConfig.getHeaders(),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (response.statusCode == 200) {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map && decoded['data'] is Map) {
+          await applyAppConfig(Map<String, dynamic>.from(decoded['data']));
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> setBaseUrl(String url) async {
@@ -87,6 +169,14 @@ class TechnicianApiService {
         await prefs.setString(_userKey, jsonEncode(userMap));
         authState.value = true;
 
+        final appConfig = payload['app_config'] ?? data['app_config'];
+        if (appConfig is Map) {
+          applyAppConfig(Map<String, dynamic>.from(appConfig)).ignore();
+        } else {
+          fetchAndSyncAppConfig().ignore();
+        }
+        syncOneSignalDevice().ignore();
+
         return {'success': true, 'message': 'Login berhasil'};
       }
 
@@ -116,10 +206,12 @@ class TechnicianApiService {
 
     _authToken = null;
     _currentUser = null;
+    _lastSyncedOneSignalId = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_tokenKey);
     await prefs.remove(_userKey);
     authState.value = false;
+    TechnicianNotificationService().clearStaffExternalId().ignore();
   }
 
   Future<Map<String, dynamic>> fetchDashboard() async {

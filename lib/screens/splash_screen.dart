@@ -50,6 +50,7 @@ class _TechnicianSplashScreenState extends State<TechnicianSplashScreen>
 
     try {
       await TechnicianApiService().init();
+      await TechnicianApiService().fetchAndSyncAppConfig();
     } catch (_) {}
 
     final elapsed = stopwatch.elapsedMilliseconds;
